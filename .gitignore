@@ -12,6 +12,24 @@ dist
 dist-ssr
 *.local
 
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+venve/
+env/
+backend/venv/
+.env
+.env.local
+.env.*.local
+
+# Face models (downloaded on first use, ~50MB)
+backend/app/models/*.caffemodel
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

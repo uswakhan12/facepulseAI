@@ -9,6 +9,7 @@ export interface DetectedFace {
   height: number;
   name?: string;
   confidence: number;
+  gender?: string;
 }
 
 interface DetectionCanvasProps {
@@ -148,13 +149,22 @@ const DetectionCanvas = ({ imageUrl, faces, isProcessing, onReset }: DetectionCa
                   ? "bg-primary/90 text-primary-foreground" 
                   : "bg-accent/90 text-accent-foreground"
               }`}>
-                {face.name || `Unknown`}
+                {face.name ? face.name.charAt(0).toUpperCase() + face.name.slice(1) : "Unknown"}
               </div>
               
-              {/* Confidence */}
-              <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-muted-foreground whitespace-nowrap">
-                {Math.round(face.confidence * 100)}%
-              </div>
+              {/* Demographics (gender) */}
+              {face.gender && (
+                <div className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] text-muted-foreground">
+                  {face.gender}
+                </div>
+              )}
+              
+              {/* Confidence (when no demographics above) */}
+              {!face.gender && (
+                <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-muted-foreground whitespace-nowrap">
+                  {Math.round(face.confidence * 100)}%
+                </div>
+              )}
             </div>
           );
         })}
