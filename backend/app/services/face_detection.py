@@ -3,6 +3,8 @@
 import cv2
 import numpy as np
 
+from app.services.face_quality import compute_face_quality, quality_summary
+
 # Max dimension for detection; larger images are downscaled (Haar works better at moderate sizes)
 MAX_DETECTION_DIM = 1200
 
@@ -15,7 +17,7 @@ def detect_faces_from_bytes(image_bytes: bytes) -> dict:
     arr = np.frombuffer(image_bytes, np.uint8)
     image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if image is None:
-        return {"face_count": 0, "face_coordinates": []}
+        return {"face_count": 0, "face_coordinates": [], "quality_summary": "0 faces"}
     return _detect_faces_image(image)
 
 
@@ -153,21 +155,35 @@ def _detect_faces_image(image: np.ndarray) -> dict:
     boxes = _filter_by_aspect_ratio(boxes, min_ratio=0.55, max_ratio=1.8)
     boxes = _merge_overlapping_boxes(boxes, overlap_thresh=0.5)
 
-    # Scale coordinates back to original image size
+    # Scale coordinates back to original image size and compute quality
     inv_scale = 1.0 / scale
-    face_coordinates = [
-        {
-            "x": int(x * inv_scale),
-            "y": int(y * inv_scale),
-            "width": int(w * inv_scale),
-            "height": int(h * inv_scale),
-        }
-        for (x, y, w, h) in boxes
-    ]
+    face_coordinates = []
+    qualities = []
+    for (x, y, w, h) in boxes:
+        ox, oy = int(x * inv_scale), int(y * inv_scale)
+        ow, oh = int(w * inv_scale), int(h * inv_scale)
+        q = compute_face_quality(
+            image,
+            (ox, oy, ow, oh),
+            box_format="xywh",
+            rgb=False,
+        )
+        face_coordinates.append({
+            "x": ox,
+            "y": oy,
+            "width": ow,
+            "height": oh,
+            "blur_score": q["blur_score"],
+            "brightness": q["brightness"],
+            "confidence": q["confidence"],
+            "quality": q["quality"],
+        })
+        qualities.append(q["quality"])
 
     return {
         "face_count": len(face_coordinates),
         "face_coordinates": face_coordinates,
+        "quality_summary": quality_summary(qualities),
     }
 
 
@@ -183,5 +199,5 @@ def detect_faces(image_path: str) -> dict:
     """
     image = cv2.imread(image_path)
     if image is None:
-        return {"face_count": 0, "face_coordinates": []}
+        return {"face_count": 0, "face_coordinates": [], "quality_summary": "0 faces"}
     return _detect_faces_image(image)

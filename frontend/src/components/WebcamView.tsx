@@ -11,6 +11,9 @@ export interface DetectedFace {
   confidence: number;
   name?: string;
   gender?: string;
+  blur_score?: number;
+  brightness?: number;
+  quality?: "high" | "low";
 }
 
 const CAPTURE_INTERVAL_MS = 400;
@@ -38,6 +41,7 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
 
   const [isActive, setIsActive] = useState(false);
   const [faces, setFaces] = useState<DetectedFace[]>([]);
+  const [qualitySummary, setQualitySummary] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [videoSize, setVideoSize] = useState({ w: CAPTURE_WIDTH, h: CAPTURE_HEIGHT });
   const lastNamesRef = useRef<Map<number, { name: string; unknownCount: number }>>(new Map());
@@ -54,6 +58,7 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
       streamRef.current = null;
     }
     setFaces([]);
+    setQualitySummary("");
     setIsActive(false);
     lastNamesRef.current.clear();
     lastGendersRef.current.clear();
@@ -114,11 +119,12 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
               if (!res.ok) return;
               const data = await res.json();
               const facesData = recognizeMode ? data.faces : (data.face_coordinates || []).map(
-                (c: { x: number; y: number; width: number; height: number }) => ({ ...c, name: null })
+                (c: { x: number; y: number; width: number; height: number; blur_score?: number; brightness?: number; confidence?: number; quality?: string }) => ({ ...c, name: null })
               );
+              setQualitySummary(data.quality_summary ?? "");
               if (!activeRef.current) return;
               const smoothed = facesData.map(
-                (f: { x: number; y: number; width: number; height: number; name?: string | null; gender?: string }, i: number) => {
+                (f: { x: number; y: number; width: number; height: number; name?: string | null; gender?: string; blur_score?: number; brightness?: number; confidence?: number; quality?: "high" | "low" }, i: number) => {
                   let name: string | undefined = f.name ?? undefined;
                   let gender: string | undefined = f.gender;
                   if (recognizeMode && facesData.length > 0) {
@@ -159,9 +165,12 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
                     y: f.y,
                     width: f.width,
                     height: f.height,
-                    confidence: 1,
+                    confidence: f.confidence ?? 1,
                     name,
                     gender,
+                    blur_score: f.blur_score,
+                    brightness: f.brightness,
+                    quality: f.quality,
                   };
                 }
               );
@@ -199,7 +208,7 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between bg-card border border-border rounded-lg px-4 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-primary" />
             <span className="font-display font-bold text-2xl text-primary">{faces.length}</span>
@@ -207,6 +216,11 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
               {faces.length === 1 ? "face" : "faces"} detected
             </span>
           </div>
+          {qualitySummary && (
+            <span className="text-sm text-muted-foreground border-l border-border pl-3">
+              {qualitySummary}
+            </span>
+          )}
         </div>
         <Button
           variant={isActive ? "destructive" : "default"}
@@ -272,9 +286,16 @@ const WebcamView = ({ recognizeMode = false, demographicsEnabled = false }: Webc
                   height: `${heightPct}%`,
                 }}
               >
-                {face.gender && (
-                  <div className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] text-muted-foreground">
-                    {face.gender}
+                {(face.quality || face.gender) && (
+                  <div className="absolute -top-5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-[10px] text-muted-foreground whitespace-nowrap">
+                    {face.quality && (
+                      <span className={`flex items-center gap-0.5 ${face.quality === "high" ? "text-green-600" : "text-amber-600"}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${face.quality === "high" ? "bg-green-500" : "bg-amber-500"}`} />
+                        {face.quality}
+                      </span>
+                    )}
+                    {face.gender && face.quality && <span>·</span>}
+                    {face.gender && <span>{face.gender}</span>}
                   </div>
                 )}
                 <div

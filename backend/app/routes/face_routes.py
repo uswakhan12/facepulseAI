@@ -134,6 +134,7 @@ async def detect_faces_route(file: UploadFile = File(...)):
             "face_count": result["face_count"],
             "face_coordinates": result["face_coordinates"],
             "faces": result["face_coordinates"],
+            "quality_summary": result.get("quality_summary", ""),
         }
     finally:
         if temp_path.exists():
@@ -199,13 +200,16 @@ async def recognize_faces_route(
         contents = await file.read()
         temp_path.write_bytes(contents)
 
-        results = await asyncio.to_thread(recognize_faces, str(temp_path), None, demographics)
+        results, quality_summary_str = await asyncio.to_thread(
+            recognize_faces, str(temp_path), None, demographics
+        )
         log_face_detection(len(results), filename=file.filename, source="upload")
 
         return {
             "filename": file.filename,
             "face_count": len(results),
             "faces": results,
+            "quality_summary": quality_summary_str,
         }
     finally:
         if temp_path.exists():

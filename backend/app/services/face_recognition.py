@@ -1,12 +1,15 @@
 """Optional: recognize known faces."""
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 import face_recognition
+
+from app.services.face_quality import compute_face_quality, quality_summary
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +22,12 @@ MATCH_TOLERANCE = 0.5
 BLUR_THRESHOLD = 120
 # num_jitters=1 for deterministic encoding (same image = same result); higher = more robust but slower
 NUM_JITTERS = 1
-# Upsample for better detection of smaller/distant faces
+# Upsample for smaller/distant faces
 FACE_DETECT_UPSAMPLE = 2
+# Set FACE_USE_CNN=1 to detect angles/profiles (slower). Default: HOG for speed.
+# HOG by default (fast, reliable). Set FACE_USE_CNN=1 for multi-pose (slower).
+USE_CNN_DETECTION = os.environ.get("FACE_USE_CNN", "").strip() in ("1", "true", "yes")
+FACE_DETECT_CNN_MAX_DIM = 800
 
 
 def validate_face_detectable(image_path: str | Path) -> bool:
@@ -93,6 +100,36 @@ def _is_face_blurry(image: np.ndarray, location: tuple[int, int, int, int]) -> b
     return laplacian_var < BLUR_THRESHOLD
 
 
+def _detect_faces_cnn_fast(image: np.ndarray) -> tuple[list[tuple[int, int, int, int]], np.ndarray]:
+    """
+    Run CNN detection on a downscaled image for speed, return locations in original coords.
+    Returns (face_locations in original image coords, original image).
+    """
+    h, w = image.shape[:2]
+    max_dim = max(h, w)
+    if max_dim <= FACE_DETECT_CNN_MAX_DIM:
+        locs = face_recognition.face_locations(
+            image, number_of_times_to_upsample=1, model="cnn"
+        )
+        return locs, image
+    scale = FACE_DETECT_CNN_MAX_DIM / max_dim
+    new_w, new_h = int(w * scale), int(h * scale)
+    small = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    locs_small = face_recognition.face_locations(
+        small, number_of_times_to_upsample=1, model="cnn"
+    )
+    inv = 1.0 / scale
+    locs_full = []
+    for (top, right, bottom, left) in locs_small:
+        locs_full.append((
+            int(top * inv),
+            int(right * inv),
+            int(bottom * inv),
+            int(left * inv),
+        ))
+    return locs_full, image
+
+
 def _face_location_to_coords(location: tuple[int, int, int, int]) -> dict:
     """Convert (top, right, bottom, left) to {x, y, width, height}."""
     top, right, bottom, left = location
@@ -108,15 +145,14 @@ def recognize_faces(
     image_path: str,
     known_faces_dir: str | Path | None = None,
     include_demographics: bool = False,
-) -> list[dict]:
+) -> tuple[list[dict], str]:
     """
     Detect faces in the image, compare with known faces, and return
-    recognized names alongside coordinates.
+    recognized names alongside coordinates and quality metrics.
 
     Returns:
-        list[dict]: [{"x", "y", "width", "height", "name": str | None, "gender"?: str}, ...]
-        name is None if the face was not matched to a known person.
-        gender is included when include_demographics=True.
+        (results, quality_summary): results list of dicts with x,y,width,height,name,gender?,quality,blur_score,brightness,confidence;
+        quality_summary string like "3 high-quality, 2 low-quality".
     """
     if known_faces_dir is None:
         known_faces_dir = Path(__file__).parent.parent / "static" / "known_faces"
@@ -131,9 +167,12 @@ def recognize_faces(
         known_encodings = list(known_encodings)
 
     image = face_recognition.load_image_file(image_path)
-    face_locations = face_recognition.face_locations(
-        image, number_of_times_to_upsample=FACE_DETECT_UPSAMPLE, model="hog"
-    )
+    if USE_CNN_DETECTION:
+        face_locations, _ = _detect_faces_cnn_fast(image)
+    else:
+        face_locations = face_recognition.face_locations(
+            image, number_of_times_to_upsample=FACE_DETECT_UPSAMPLE, model="hog"
+        )
     face_encodings = face_recognition.face_encodings(
         image, face_locations, model="large", num_jitters=NUM_JITTERS
     )
@@ -141,6 +180,7 @@ def recognize_faces(
     results = []
     for location, encoding in zip(face_locations, face_encodings):
         coords = _face_location_to_coords(location)
+        face_distance: float | None = None
 
         # Skip recognition for blurry faces to avoid misclassification
         if _is_face_blurry(image, location):
@@ -154,11 +194,27 @@ def recognize_faces(
                         face_result["gender"] = demo.get("gender")
                 except Exception:
                     pass
+            q = compute_face_quality(image, location, box_format="trbl", rgb=True)
+            face_result.update({
+                "blur_score": q["blur_score"],
+                "brightness": q["brightness"],
+                "confidence": q["confidence"],
+                "quality": q["quality"],
+            })
             results.append(face_result)
             continue
 
         if not known_encodings:
-            results.append({**coords, "name": None})
+            q = compute_face_quality(image, location, box_format="trbl", rgb=True)
+            face_result = {
+                **coords,
+                "name": None,
+                "blur_score": q["blur_score"],
+                "brightness": q["brightness"],
+                "confidence": q["confidence"],
+                "quality": q["quality"],
+            }
+            results.append(face_result)
             continue
 
         matches = face_recognition.compare_faces(
@@ -166,11 +222,22 @@ def recognize_faces(
         )
         face_distances = face_recognition.face_distance(known_encodings, encoding)
         best_idx = int(face_distances.argmin())
+        face_distance = float(face_distances[best_idx])
 
         # Only show name when confident it's the same person (strict match)
         name = known_names[best_idx] if matches[best_idx] else None
 
-        face_result: dict = {**coords, "name": name}
+        q = compute_face_quality(
+            image, location, box_format="trbl", face_distance=face_distance, rgb=True
+        )
+        face_result = {
+            **coords,
+            "name": name,
+            "blur_score": q["blur_score"],
+            "brightness": q["brightness"],
+            "confidence": q["confidence"],
+            "quality": q["quality"],
+        }
 
         if include_demographics:
             try:
@@ -184,4 +251,5 @@ def recognize_faces(
 
         results.append(face_result)
 
-    return results
+    summary = quality_summary([r["quality"] for r in results])
+    return results, summary

@@ -36,7 +36,7 @@ cd backend
 ./run.sh
 ```
 
-**Note:** `face_recognition` requires CMake and dlib. On macOS: `brew install cmake`. Gender model weights (~25MB) are downloaded automatically on first use.
+**Note:** `face_recognition` requires CMake and dlib (`brew install cmake` on macOS). Gender model weights (~25MB) download automatically on first use.
 
 ### Frontend (port 8080)
 
@@ -63,21 +63,24 @@ npm run dev
      -F "file=@path/to/your/image.jpg"
    ```
 
-4. **Expected JSON response:**
+4. **Expected JSON response (detect):**
    ```json
    {
      "filename": "photo.jpg",
      "face_count": 1,
-     "face_coordinates": [{"x": 120, "y": 80, "width": 150, "height": 150}],
-     "faces": [{"x": 120, "y": 80, "width": 150, "height": 150}]
+     "face_coordinates": [{"x": 120, "y": 80, "width": 150, "height": 150, "blur_score": 85, "brightness": 90, "confidence": 0.95, "quality": "high"}],
+     "quality_summary": "1 high-quality"
    }
    ```
+
+5. **Recognize** (with `?demographics=true`) adds `name`, `gender` per face.
 
 ## Features
 
 - **Face detection** – Upload image or use webcam; get face coordinates
-- **Face recognition** – Register faces (add images to `backend/app/static/known_faces/`; filename = name)
-- **Gender** – Optional Male/Female for frontal faces (OpenCV DNN built-in; `pip install deepface` for higher accuracy)
+- **Face recognition** – Register faces; recognize in uploads or webcam
+- **Quality analysis** – Blur, brightness, confidence per face; summary like "3 high-quality, 2 low-quality"
+- **Gender** – Optional Male/Female for frontal faces only (OpenCV DNN built-in; `pip install deepface` for higher accuracy)
 
 ## API Endpoints
 
@@ -101,4 +104,9 @@ If webcam fails to connect:
 
 ## Dependencies (backend)
 
-See `backend/requirements.txt`. Key packages: `fastapi`, `uvicorn`, `opencv-python`, `face_recognition`, `numpy`, `Pillow`. Optional: `deepface` for better gender accuracy.
+See `backend/requirements.txt`:
+
+- **Server:** fastapi, uvicorn, python-multipart  
+- **Face:** opencv-python, face_recognition (requires CMake + dlib)  
+- **Image:** Pillow, numpy  
+- **Optional:** `pip install deepface` for better gender accuracy (OpenCV DNN fallback built-in)

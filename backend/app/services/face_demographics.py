@@ -35,10 +35,10 @@ _DOWNLOAD_URLS = {
 }
 
 _gender_net: cv2.dnn.Net | None = None
-# Only return gender when model confidence exceeds this (avoids Male/Female flip-flop on uncertain frames)
-GENDER_CONFIDENCE_THRESHOLD = 0.7
-# Nose offset from face center above this = profile/side face; suppress gender (model is unreliable)
-FRONTAL_NOSE_OFFSET_THRESHOLD = 0.25
+# Only return gender when model confidence exceeds this (reduces misclassification)
+GENDER_CONFIDENCE_THRESHOLD = 0.85
+# Nose offset from face center above this = profile/tilted; suppress gender (model is unreliable)
+FRONTAL_NOSE_OFFSET_THRESHOLD = 0.2
 
 
 def _is_face_frontal(

@@ -10,26 +10,32 @@ import { toast } from "sonner";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
+interface FaceCoord {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  blur_score?: number;
+  brightness?: number;
+  confidence?: number;
+  quality?: "high" | "low";
+}
+
 interface DetectFacesResponse {
   filename: string;
   face_count: number;
-  face_coordinates: Array<{ x: number; y: number; width: number; height: number }>;
+  face_coordinates: FaceCoord[];
+  quality_summary?: string;
 }
 
 interface RecognizeFacesResponse {
   filename: string;
   face_count: number;
-  faces: Array<{
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    name: string | null;
-    gender?: string;
-  }>;
+  faces: Array<FaceCoord & { name: string | null; gender?: string }>;
+  quality_summary?: string;
 }
 
-async function detectFaces(file: File): Promise<{ faces: DetectedFace[]; faceCount: number }> {
+async function detectFaces(file: File): Promise<{ faces: DetectedFace[]; faceCount: number; qualitySummary?: string }> {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -44,17 +50,17 @@ async function detectFaces(file: File): Promise<{ faces: DetectedFace[]; faceCou
   }
 
   const data: DetectFacesResponse = await res.json();
-  const faces: DetectedFace[] = data.face_coordinates.map((coord) => ({
-    ...coord,
-    confidence: 1,
+  const faces: DetectedFace[] = data.face_coordinates.map((c) => ({
+    ...c,
+    confidence: c.confidence ?? 1,
   }));
-  return { faces, faceCount: data.face_count };
+  return { faces, faceCount: data.face_count, qualitySummary: data.quality_summary };
 }
 
 async function recognizeFaces(
   file: File,
   demographics = false
-): Promise<{ faces: DetectedFace[]; faceCount: number }> {
+): Promise<{ faces: DetectedFace[]; faceCount: number; qualitySummary?: string }> {
   const formData = new FormData();
   formData.append("file", file);
 
@@ -74,15 +80,11 @@ async function recognizeFaces(
 
   const data: RecognizeFacesResponse = await res.json();
   const faces: DetectedFace[] = data.faces.map((f) => ({
-    x: f.x,
-    y: f.y,
-    width: f.width,
-    height: f.height,
-    confidence: 1,
+    ...f,
+    confidence: f.confidence ?? 1,
     name: f.name ?? undefined,
-    gender: f.gender,
   }));
-  return { faces, faceCount: data.face_count };
+  return { faces, faceCount: data.face_count, qualitySummary: data.quality_summary };
 }
 
 type Mode = "upload" | "webcam";
@@ -93,6 +95,7 @@ const Index = () => {
   const [demographicsEnabled, setDemographicsEnabled] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [faces, setFaces] = useState<DetectedFace[]>([]);
+  const [qualitySummary, setQualitySummary] = useState<string>("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [registeredNames, setRegisteredNames] = useState<string[]>([]);
 
@@ -130,8 +133,9 @@ const Index = () => {
 
       try {
         const api = recognizeMode ? (f: File) => recognizeFaces(f, demographicsEnabled) : detectFaces;
-        const { faces: detected, faceCount } = await api(file);
+        const { faces: detected, faceCount, qualitySummary: qs } = await api(file);
         setFaces(detected);
+        setQualitySummary(qs ?? "");
         if (recognizeMode && detected.some((f) => f.name)) {
           const names = [...new Set(detected.filter((f) => f.name).map((f) => f.name))];
           toast.success(`Found ${faceCount} face(s): ${names.join(", ") || "Unknown"}`);
@@ -151,6 +155,7 @@ const Index = () => {
   const handleReset = useCallback(() => {
     setImageUrl(null);
     setFaces([]);
+    setQualitySummary("");
     setIsProcessing(false);
   }, []);
 
@@ -283,6 +288,7 @@ const Index = () => {
               faces={faces}
               isProcessing={isProcessing}
               onReset={handleReset}
+              qualitySummary={qualitySummary}
             />
           )}
         </section>

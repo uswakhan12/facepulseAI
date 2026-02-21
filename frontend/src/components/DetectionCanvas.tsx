@@ -10,6 +10,9 @@ export interface DetectedFace {
   name?: string;
   confidence: number;
   gender?: string;
+  blur_score?: number;
+  brightness?: number;
+  quality?: "high" | "low";
 }
 
 interface DetectionCanvasProps {
@@ -17,9 +20,10 @@ interface DetectionCanvasProps {
   faces: DetectedFace[];
   isProcessing: boolean;
   onReset: () => void;
+  qualitySummary?: string;
 }
 
-const DetectionCanvas = ({ imageUrl, faces, isProcessing, onReset }: DetectionCanvasProps) => {
+const DetectionCanvas = ({ imageUrl, faces, isProcessing, onReset, qualitySummary }: DetectionCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
@@ -86,12 +90,19 @@ const DetectionCanvas = ({ imageUrl, faces, isProcessing, onReset }: DetectionCa
       {/* Results bar */}
       <div className="flex items-center justify-between bg-card border border-border rounded-lg px-4 py-3">
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-primary" />
-            <span className="font-display font-bold text-2xl text-primary">{faces.length}</span>
-            <span className="text-muted-foreground text-sm">
-              {faces.length === 1 ? "face" : "faces"} detected
-            </span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-primary" />
+              <span className="font-display font-bold text-2xl text-primary">{faces.length}</span>
+              <span className="text-muted-foreground text-sm">
+                {faces.length === 1 ? "face" : "faces"} detected
+              </span>
+            </div>
+            {qualitySummary && (
+              <span className="text-sm text-muted-foreground border-l border-border pl-3">
+                {qualitySummary}
+              </span>
+            )}
           </div>
           {faces.some(f => f.name) && (
             <div className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground border-l border-border pl-3 ml-1">
@@ -152,15 +163,29 @@ const DetectionCanvas = ({ imageUrl, faces, isProcessing, onReset }: DetectionCa
                 {face.name ? face.name.charAt(0).toUpperCase() + face.name.slice(1) : "Unknown"}
               </div>
               
-              {/* Demographics (gender) */}
-              {face.gender && (
-                <div className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] text-muted-foreground">
-                  {face.gender}
+              {/* Quality + optional gender above box */}
+              {(face.quality || face.gender) && (
+                <div
+                  className="absolute -top-5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-[10px] text-muted-foreground whitespace-nowrap"
+                  title={
+                    face.blur_score != null
+                      ? `Blur: ${face.blur_score} | Brightness: ${face.brightness ?? "?"} | Conf: ${Math.round((face.confidence ?? 0) * 100)}%`
+                      : undefined
+                  }
+                >
+                  {face.quality && (
+                    <span className={`flex items-center gap-0.5 ${face.quality === "high" ? "text-green-600" : "text-amber-600"}`}>
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${face.quality === "high" ? "bg-green-500" : "bg-amber-500"}`} />
+                      {face.quality}
+                    </span>
+                  )}
+                  {face.gender && face.quality && <span>·</span>}
+                  {face.gender && <span>{face.gender}</span>}
                 </div>
               )}
               
-              {/* Confidence (when no demographics above) */}
-              {!face.gender && (
+              {/* Fallback: confidence when no quality */}
+              {!face.quality && !face.gender && (
                 <div className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] text-muted-foreground whitespace-nowrap">
                   {Math.round(face.confidence * 100)}%
                 </div>
